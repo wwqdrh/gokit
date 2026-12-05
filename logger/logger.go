@@ -140,6 +140,32 @@ func Set(name string, Logger *ZapX) {
 	loggerPool.Store(name, Logger)
 }
 
+// Delete 移除指定名称的 logger 实例。
+// NewLogger 对同名 name 会直接返回池中旧实例，重建（如日志路径重锚）前必须先移除。
+// default logger 不允许删除（SetDefaultWithOpt 有专门的重建流程）。
+func Delete(name string) {
+	if name == "default" {
+		return
+	}
+	loggerPool.Delete(name)
+}
+
+// DeleteByPrefix 批量移除名称以 prefix 开头的 logger 实例，返回删除数量。
+// WithLabel 派生的子 logger（名称格式 "@<name>@<label>"）会缓存创建时父 logger 的
+// LogPath 且常驻池中，父 logger 重锚路径后这些实例仍指向旧目录，必须一并清除，
+// 下次 WithLabel 才会基于新路径重建。
+func DeleteByPrefix(prefix string) int {
+	n := 0
+	loggerPool.Range(func(key, _ any) bool {
+		if k, ok := key.(string); ok && strings.HasPrefix(k, prefix) {
+			loggerPool.Delete(k)
+			n++
+		}
+		return true
+	})
+	return n
+}
+
 func SetDefaultWithOpt(options ...option) {
 	loggerPool.Delete("default")
 

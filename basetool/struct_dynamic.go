@@ -53,6 +53,13 @@ func (b *Builder) AddString(name, tag string) *Builder {
 	return b.AddField(reflect.StructField{Name: strings.ToUpper(name), Type: reflect.TypeOf(""), Tag: reflect.StructTag(tag)})
 }
 
+// AddObject 添加任意 JSON 对象字段（map[string]interface{}），
+// 配合请求参数 Type "object"（json@ 前缀）使用：BindValue 原样存储解析后的 map，
+// lua 侧 ctx.req 拿到的是 lua table（见 context.writeLuaType 的 json case）
+func (b *Builder) AddObject(name, tag string) *Builder {
+	return b.AddField(reflect.StructField{Name: strings.ToUpper(name), Type: reflect.TypeOf(map[string]interface{}{}), Tag: reflect.StructTag(tag)})
+}
+
 func (b *Builder) AddDatetime(name, tag string) *Builder {
 	return b.AddField(reflect.StructField{Name: strings.ToUpper(name), Type: reflect.TypeOf(time.Now()), Tag: reflect.StructTag(tag)})
 }

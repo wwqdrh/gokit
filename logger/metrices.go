@@ -76,6 +76,14 @@ func HandlerLogLabelList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logpath := l.(*ZapX).opts.LogPath
+	if logpath == "" {
+		// 无落盘路径的 logger（如 default 控制台 logger）没有日志文件目录
+		w.WriteHeader(400)
+		if _, err := w.Write([]byte("该logger未配置日志落盘(logpath为空)，没有可查询的日志文件")); err != nil {
+			DefaultLogger.Error(err.Error())
+		}
+		return
+	}
 	DefaultLogger.Debugx("listdir %s", nil, logpath)
 	if items, err := os.ReadDir(logpath); err != nil {
 		w.WriteHeader(500)

@@ -279,6 +279,11 @@ func (r IDynamcHandler) BuildModel(prefix string, request []*IDynamcHandler) (*I
 		case "object":
 			m, _ := r.BuildModelByPrefix(item.Name, request)
 			mod = mod.AddStruct(itemName, reflect.New(m.Type()).Elem().Interface(), tag, false)
+		case "json":
+			// json@ 参数解析为整体 JSON 对象（map[string]interface{}）：
+			// 配合 writeLuaType 的 json case，lua ctx.req 直接拿到 lua table，
+			// 修复 map 被 fmt.Sprint 成 "map[k:v]" 字符串导致 lua 无法使用的问题
+			mod = mod.AddObject(itemName, tag)
 		case "[]object":
 			m, _ := r.BuildModelByPrefix(item.Name, request)
 			mod = mod.AddStruct(itemName, reflect.Zero(reflect.SliceOf(m.Type())).Interface(), tag, false)
@@ -363,6 +368,10 @@ func (r IDynamcHandler) BindValue(request []*IDynamcHandler, getVal func(item *I
 		switch item.Type {
 		case "string":
 			res.SetValue(item.Name, fmt.Sprint(val))
+		case "json":
+			// JSON 对象原样存储（GetReq JSON 分支返回已解析的 map/[]interface{}），
+			// 不做 fmt.Sprint 字符串化——字符串化会让 lua 侧无法还原结构
+			res.SetValue(item.Name, val)
 		case "[]string":
 			if cv, ok := val.([]string); ok {
 				res.SetValue(item.Name, cv)
