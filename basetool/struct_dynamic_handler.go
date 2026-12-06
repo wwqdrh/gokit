@@ -211,28 +211,33 @@ func (r IDynamcHandler) BuildModel(prefix string, request []*IDynamcHandler) (*I
 		if err := json.Unmarshal([]byte(item.Validate), &nextvalidate); err != nil {
 			logger.DefaultLogger.Debug(err.Error())
 		}
+		// tag 双引号内的值必须做 interpreted-string 转义：validate 里的正则
+		// 元字符（\d/\w/\s）和描述里的双引号如果不转义，reflect.StructTag.Get /
+		// strconv.Unquote 会解析失败，swagger 生成阶段直接 panic 导致服务起不来。
+		nameTagVal := escapeTagValue(itemName)
+		validateTagVal := escapeTagValue(item.Validate)
 
 		switch item.Mode {
 		case Query:
-			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "query", itemName, item.Validate)
+			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "query", nameTagVal, validateTagVal)
 		case Form:
-			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "form", itemName, item.Validate)
+			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "form", nameTagVal, validateTagVal)
 			if contentType == "" {
 				contentType = MIMEMultipartPOSTForm
 			}
 		case Header:
-			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "header", itemName, item.Validate)
+			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "header", nameTagVal, validateTagVal)
 		case Uri:
-			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "uri", itemName, item.Validate)
+			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "uri", nameTagVal, validateTagVal)
 		case JSON:
 			if len(nextvalidate) == 0 {
 				// plain text
-				tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "form", itemName, validatestr)
+				tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "form", nameTagVal, escapeTagValue(validatestr))
 			} else {
 				// json text
 				if v := nextvalidate["_"]; v != nil {
 					if v, ok := v.(string); ok {
-						tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "form", itemName, v)
+						tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "form", nameTagVal, escapeTagValue(v))
 					}
 				}
 			}
@@ -240,13 +245,13 @@ func (r IDynamcHandler) BuildModel(prefix string, request []*IDynamcHandler) (*I
 				contentType = MIMEJSON
 			}
 		default:
-			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "form", itemName, item.Validate)
+			tag = fmt.Sprintf(`%s:"%s" validate:"%s"`, "form", nameTagVal, validateTagVal)
 		}
 		if item.Required {
 			tag += ` required:"true"` // ✅ 修复：双引号包裹 true
 		}
 		if item.Default != nil {
-			tag += fmt.Sprintf(` default:"%v"`, item.Default) // ✅ 修复：双引号包裹值
+			tag += fmt.Sprintf(` default:"%v"`, escapeTagValue(fmt.Sprint(item.Default))) // ✅ 修复：双引号包裹值
 		}
 
 		switch item.Type {
@@ -546,4 +551,21 @@ func (r IDynamcHandler) BindValue(request []*IDynamcHandler, getVal func(item *I
 	}
 
 	return res, nil
+}
+
+// escapeTagValue 转义 struct tag 双引号内的值。
+// struct tag 的 value 走 strconv.Unquote（interpreted string 语义），
+// 反斜杠必须是合法转义序列、双引号必须转义，否则 reflect.StructTag.Get
+// 解析失败。典型场景：validate 里写正则 `^\d{2}:\d{2}$`、description 带引号。
+func escapeTagValue(s string) string {
+	if !strings.ContainsAny(s, "\\\"\n\r\t") {
+		return s
+	}
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	// 换行/制表符等控制字符在 tag 字面量里同样非法（reflect 会判为 malformed tag）
+	s = strings.ReplaceAll(s, "\n", `\n`)
+	s = strings.ReplaceAll(s, "\r", `\r`)
+	s = strings.ReplaceAll(s, "\t", `\t`)
+	return s
 }

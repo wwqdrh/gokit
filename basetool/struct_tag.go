@@ -120,7 +120,11 @@ func Parse(tag string) (*Tags, error) {
 
 		value, err := strconv.Unquote(qvalue)
 		if err != nil {
-			return nil, errTagValueSyntax
+			// 兼容未转义的正则元字符（如 validate:"regex=^\d{2}:\d{2}$"）：
+			// \d 不是合法 Go 转义，Unquote 会失败。此时按「引号内字面内容」理解，
+			// 只还原 \" 与 \\，其余反斜杠原样保留，避免整条注解被判为语法错误
+			// （调用方 swagger 曾因这个错误 panic，导致服务起不来）。
+			value = unescapeRawTagValue(qvalue[1 : len(qvalue)-1])
 		}
 
 		res := strings.Split(value, ",")
@@ -333,4 +337,27 @@ func (t *Tags) Less(i int, j int) bool {
 
 func (t *Tags) Swap(i int, j int) {
 	t.tags[i], t.tags[j] = t.tags[j], t.tags[i]
+}
+
+// unescapeRawTagValue 按「raw 字面量」语义还原 tag 值：
+// 只处理 \" 与 \\ 两种转义，其余反斜杠序列（\d、\w、\s 等正则元字符）原样保留。
+// 用于 strconv.Unquote 失败时的降级解析。
+func unescapeRawTagValue(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			switch s[i+1] {
+			case '"', '\\':
+				b.WriteByte(s[i+1])
+				i++
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
